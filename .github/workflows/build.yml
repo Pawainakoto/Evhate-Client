@@ -25,8 +25,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.2.1
         uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.2.1'
 
       - name: Extract Source ZIP
         shell: bash
@@ -43,27 +45,24 @@ jobs:
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
-          echo "Source extracted successfully."
-
-      - name: Find Gradle Project
+      - name: Locate Gradle Project
         shell: bash
         run: |
           set -euo pipefail
 
-          WRAPPER=$(find extracted -type f -name gradlew | head -n 1)
+          BUILD_FILE=$(find extracted -type f \
+            \( -name build.gradle -o -name build.gradle.kts \) \
+            | head -n 1)
 
-          if [ -z "$WRAPPER" ]; then
-            echo "ERROR: gradlew not found in source ZIP."
-            echo "The ZIP must contain a Gradle Wrapper."
+          if [ -z "$BUILD_FILE" ]; then
+            echo "ERROR: build.gradle not found."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$WRAPPER")
-
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Gradle project: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Build Minecraft Mod
         shell: bash
@@ -72,11 +71,9 @@ jobs:
 
           cd "$PROJECT_DIR"
 
-          chmod +x gradlew
+          gradle clean build --no-daemon
 
-          ./gradlew clean build --no-daemon
-
-      - name: Collect JAR Files
+      - name: Collect JAR
         shell: bash
         run: |
           set -euo pipefail
@@ -91,14 +88,13 @@ jobs:
             -exec cp {} output/ \;
 
           if ! compgen -G "output/*.jar" > /dev/null; then
-            echo "ERROR: No distributable JAR found."
+            echo "ERROR: No JAR generated."
             exit 1
           fi
 
-          echo "Generated JAR files:"
           ls -lh output/
 
-      - name: Upload Final JAR
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
           name: Evhate-Client-JAR
