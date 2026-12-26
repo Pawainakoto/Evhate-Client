@@ -1,0 +1,47 @@
+name: Build JAR
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Extract and build
+        run: |
+          set -euo pipefail
+          unzip -q ./*.zip -d project
+          find project -type f \( -name '*.gradle' -o -name '*.properties' -o -name '*.java' -o -name '*.json' \) -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
+
+          cd "$(dirname "$(find project -name settings.gradle | awk 'NR==1')")"
+
+          sed -i -E "s/(id[ (]*['\"]fabric-loom['\"]\)?[[:space:]]+version[[:space:]]+)['\"][^'\"]*['\"]/\1'1.14-SNAPSHOT'/" build.gradle settings.gradle
+          if [ -f gradle.properties ]; then
+            sed -i -E 's/^([[:space:]]*loom_version[[:space:]]*=).*/\1 1.14-SNAPSHOT/' gradle.properties
+          fi
+
+          echo "----- build settings -----"
+          cat build.gradle
+          if [ -f gradle.properties ]; then cat gradle.properties; fi
+          echo "--------------------------"
+
+          curl -fsSL https://services.gradle.org/distributions/gradle-9.2.1-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp/gradle
+          /tmp/gradle/gradle-9.2.1/bin/gradle build --no-daemon
+
+          mkdir "$GITHUB_WORKSPACE/result"
+          find . -path '*/build/libs/*.jar' -exec cp {} "$GITHUB_WORKSPACE/result/" \;
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jar
+          path: result/*.jar
+          if-no-files-found: error
